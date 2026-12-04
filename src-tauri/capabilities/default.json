@@ -17,6 +17,7 @@
     "core:window:allow-inner-size",
     "core:window:allow-outer-position",
     "core:window:allow-request-user-attention",
+    "core:window:allow-start-dragging",
     "clipboard-manager:default",
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",

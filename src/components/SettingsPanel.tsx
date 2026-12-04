@@ -4,14 +4,23 @@ import { useT } from '../i18n/I18nContext';
 import { SUPPORTED_LANGUAGES } from '../lang';
 import { AppIcon } from './AppIcon';
 
-import type { AppConfig } from '../types/settings';
+import type { AppConfig, ShortcutRegistrationReport, ShortcutSlotStatus } from '../types/settings';
 import type { ProviderConfig, ConnectionTestResult, OllamaModel } from '../types/provider';
+import {
+  formatShortcutForDisplay,
+  keyboardEventToCanonicalShortcut,
+  type PlatformKind,
+} from '../utils/shortcuts';
+
+type ShortcutUpdateResult = Promise<{ ok: boolean; error?: string }>;
 
 interface Props {
   config: AppConfig;
+  platform: PlatformKind;
+  shortcutStatus: ShortcutRegistrationReport | null;
   onUpdateGeneral: (updates: Partial<AppConfig['general']>) => void;
   onUpdateTranslation: (updates: Partial<AppConfig['translation']>) => void;
-  onUpdateShortcut: (updates: Partial<AppConfig['shortcut']>) => void;
+  onUpdateShortcut: (updates: Partial<AppConfig['shortcut']>) => ShortcutUpdateResult;
   onUpdateHistory: (updates: Partial<AppConfig['history']>) => void;
   onSaveProvider: (provider: ProviderConfig) => void;
   onClose: () => void;
@@ -34,7 +43,7 @@ function ClipboardIcon() { return <SidebarIcon><rect x="8" y="2" width="8" heigh
 function TranslateIcon() { return <SidebarIcon><path d="M3 5h8M7 5c-.3 3-1.7 5.5-4 7.5M5.5 8.5c1 1.5 2.3 2.7 4 3.5" /><rect x="10" y="5" width="11" height="14" rx="2" /><path d="M13.5 9.5h4M15.5 9.5v6M14 13h3" /></SidebarIcon>; }
 function ChatIcon() { return <SidebarIcon><path d="M6 7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-5l-4 3v-3.5A3 3 0 0 1 6 12V7Z" /><path d="M9 9h5M9 12h3" /><path d="M18.5 17l.3.7.8.3-.8.3-.3.7-.3-.7-.8-.3.8-.3.3-.7Z" /></SidebarIcon>; }
 
-export function SettingsPanel({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHistory, onSaveProvider, onClose }: Props) {
+export function SettingsPanel({ config, platform, shortcutStatus, onUpdateGeneral, onUpdateShortcut, onUpdateHistory, onSaveProvider, onClose }: Props) {
   const [tab, setTab] = useState<SettingsTab>('general');
   const [autoLaunchSynced, setAutoLaunchSynced] = useState(false);
   const { t } = useT();
@@ -120,7 +129,14 @@ export function SettingsPanel({ config, onUpdateGeneral, onUpdateShortcut, onUpd
 
         <div className="main-content-body">
           {tab === 'general' && (
-            <GeneralSettings config={config} onUpdateGeneral={onUpdateGeneral} onUpdateShortcut={onUpdateShortcut} onUpdateHistory={onUpdateHistory} />
+            <GeneralSettings
+              config={config}
+              platform={platform}
+              shortcutStatus={shortcutStatus}
+              onUpdateGeneral={onUpdateGeneral}
+              onUpdateShortcut={onUpdateShortcut}
+              onUpdateHistory={onUpdateHistory}
+            />
           )}
           {tab === 'api' && (
             <ApiSettings providers={config.providers} onSaveProvider={onSaveProvider} />
@@ -143,14 +159,99 @@ export function SettingsPanel({ config, onUpdateGeneral, onUpdateShortcut, onUpd
   );
 }
 
+function ShortcutRecorder({
+  value,
+  platform,
+  slotStatus,
+  onCommit,
+}: {
+  value: string;
+  platform: PlatformKind;
+  slotStatus?: ShortcutSlotStatus;
+  onCommit: (nextValue: string) => ShortcutUpdateResult;
+}) {
+  const { t } = useT();
+  const [recording, setRecording] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const displayValue = formatShortcutForDisplay(value, platform);
+  const activeError = localError ?? slotStatus?.error ?? null;
+
+  const handleKeyDown = async (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const result = keyboardEventToCanonicalShortcut(e.nativeEvent, platform);
+    if (result.kind === 'ignore') return;
+    if (result.kind === 'cancel') {
+      setRecording(false);
+      setLocalError(null);
+      return;
+    }
+    if (result.kind === 'error') {
+      setLocalError(
+        result.error === 'modifier_required'
+          ? (platform === 'macos'
+              ? t('settings.general.shortcut_modifier_required_macos')
+              : t('settings.general.shortcut_modifier_required'))
+          : t('settings.general.shortcut_unsupported_key'),
+      );
+      return;
+    }
+
+    setRecording(false);
+    const res = await onCommit(result.value);
+    if (res.ok) {
+      setLocalError(null);
+    } else {
+      setLocalError(res.error || t('settings.general.shortcut_register_failed'));
+    }
+  };
+
+  return (
+    <div className="shortcut-control-col">
+      <button
+        type="button"
+        className={`input shortcut-recorder${recording ? ' recording' : ''}${activeError ? ' has-error' : ''}`}
+        onClick={() => {
+          setRecording(true);
+          setLocalError(null);
+        }}
+        onBlur={() => setRecording(false)}
+        onKeyDown={handleKeyDown}
+        title={value}
+      >
+        {recording ? t('settings.general.shortcut_press_keys') : displayValue}
+      </button>
+      {activeError && <div className="shortcut-error">{activeError}</div>}
+    </div>
+  );
+}
+
 // --- General Settings ---
-function GeneralSettings({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHistory }: {
+function GeneralSettings({ config, platform, shortcutStatus, onUpdateGeneral, onUpdateShortcut, onUpdateHistory }: {
   config: AppConfig;
+  platform: PlatformKind;
+  shortcutStatus: ShortcutRegistrationReport | null;
   onUpdateGeneral: (u: Partial<AppConfig['general']>) => void;
-  onUpdateShortcut: (u: Partial<AppConfig['shortcut']>) => void;
+  onUpdateShortcut: (u: Partial<AppConfig['shortcut']>) => ShortcutUpdateResult;
   onUpdateHistory: (u: Partial<AppConfig['history']>) => void;
 }) {
   const { t } = useT();
+  const isMac = platform === 'macos';
+  const [accessibilityTrusted, setAccessibilityTrusted] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (!isMac) return;
+    const refresh = () => {
+      invoke<boolean>('check_accessibility_permission')
+        .then(setAccessibilityTrusted)
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [isMac]);
   return (
     <div className="settings-section">
       <h3>{t('settings.general.title')}</h3>
@@ -215,7 +316,9 @@ function GeneralSettings({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHi
         <div className="settings-row">
           <div>
             <div className="settings-label">{t('settings.general.focus_on_translate')}</div>
-            <div className="settings-description">{t('settings.general.focus_on_translate_desc')}</div>
+            <div className="settings-description">
+              {isMac ? t('settings.general.focus_on_translate_desc_macos') : t('settings.general.focus_on_translate_desc')}
+            </div>
           </div>
           <div className="settings-control">
             <button className={`toggle ${config.general.focus_on_translate ? 'active' : ''}`} onClick={() => onUpdateGeneral({ focus_on_translate: !config.general.focus_on_translate })} />
@@ -245,19 +348,46 @@ function GeneralSettings({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHi
       <div className="settings-group" style={{ marginTop: 24 }}>
         <div className="settings-row">
           <div>
-            <div className="settings-label">{t('settings.general.quick_translate')}</div>
-            <div className="settings-description">{t('settings.general.quick_translate_desc')}</div>
+            <div className="settings-label">
+              {isMac ? t('settings.general.quick_translate_macos') : t('settings.general.quick_translate')}
+            </div>
+            <div className="settings-description">
+              {isMac ? t('settings.general.quick_translate_macos_desc') : t('settings.general.quick_translate_desc')}
+            </div>
+            {isMac && config.shortcut.double_copy_enabled && !accessibilityTrusted && (
+              <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="shortcut-error" style={{ textAlign: 'left', maxWidth: 'none' }}>
+                  {t('settings.general.accessibility_required')}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => invoke('open_accessibility_settings').catch(console.error)}
+                >
+                  {t('settings.general.open_accessibility_settings')}
+                </button>
+              </div>
+            )}
           </div>
           <div className="settings-control">
-            <button className={`toggle ${config.shortcut.double_copy_enabled ? 'active' : ''}`} onClick={() => onUpdateShortcut({ double_copy_enabled: !config.shortcut.double_copy_enabled })} />
+            <button
+              className={`toggle ${config.shortcut.double_copy_enabled ? 'active' : ''}`}
+              onClick={() => onUpdateShortcut({ double_copy_enabled: !config.shortcut.double_copy_enabled })}
+            />
           </div>
         </div>
         <div className="settings-row">
           <div>
             <div className="settings-label">{t('settings.general.alt_shortcut')}</div>
+            <div className="settings-description">{t('settings.general.shortcut_immediate_hint')}</div>
           </div>
           <div className="settings-control">
-            <input className="input" style={{ width: 160 }} value={config.shortcut.primary} onChange={e => onUpdateShortcut({ primary: e.target.value })} />
+            <ShortcutRecorder
+              value={config.shortcut.primary}
+              platform={platform}
+              slotStatus={shortcutStatus?.primary}
+              onCommit={value => onUpdateShortcut({ primary: value })}
+            />
           </div>
         </div>
         <div className="settings-row">
@@ -265,7 +395,12 @@ function GeneralSettings({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHi
             <div className="settings-label">{t('settings.general.open_window')}</div>
           </div>
           <div className="settings-control">
-            <input className="input" style={{ width: 160 }} value={config.shortcut.open_window} onChange={e => onUpdateShortcut({ open_window: e.target.value })} />
+            <ShortcutRecorder
+              value={config.shortcut.open_window}
+              platform={platform}
+              slotStatus={shortcutStatus?.open_window}
+              onCommit={value => onUpdateShortcut({ open_window: value })}
+            />
           </div>
         </div>
         <div className="settings-row">
@@ -273,7 +408,12 @@ function GeneralSettings({ config, onUpdateGeneral, onUpdateShortcut, onUpdateHi
             <div className="settings-label">{t('settings.general.open_history')}</div>
           </div>
           <div className="settings-control">
-            <input className="input" style={{ width: 160 }} value={config.shortcut.open_history} onChange={e => onUpdateShortcut({ open_history: e.target.value })} />
+            <ShortcutRecorder
+              value={config.shortcut.open_history}
+              platform={platform}
+              slotStatus={shortcutStatus?.open_history}
+              onCommit={value => onUpdateShortcut({ open_history: value })}
+            />
           </div>
         </div>
       </div>

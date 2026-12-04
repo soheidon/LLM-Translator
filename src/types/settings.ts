@@ -31,6 +31,20 @@ export interface ShortcutConfig {
   open_history: string;
   double_copy_enabled: boolean;
   double_copy_threshold_ms: number;
+  macos_defaults_migrated?: boolean;
+}
+
+export interface ShortcutSlotStatus {
+  shortcut: string;
+  registered: boolean;
+  active: boolean;
+  error: string | null;
+}
+
+export interface ShortcutRegistrationReport {
+  primary: ShortcutSlotStatus;
+  open_window: ShortcutSlotStatus;
+  open_history: ShortcutSlotStatus;
 }
 
 export interface TranslationConfig {

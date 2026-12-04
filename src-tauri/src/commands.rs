@@ -1,14 +1,47 @@
-use crate::config::{AppConfig, ProviderConfig};
+use crate::config::{AppConfig, ProviderConfig, ShortcutConfig};
 use crate::history::{self, HistoryEntry};
 use crate::providers::{ConnectionTestResult, TranslationRequest, TranslationResponse};
+use crate::shortcuts::ShortcutRegistrationReport;
 use crate::translator;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
 static CHATGPT_LANGUAGE_BRIDGE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static EMBEDDED_WEBVIEW_OPEN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static LAST_CHATGPT_WEBVIEW_BOUNDS: Mutex<Option<(bool, f64, f64, f64, f64)>> = Mutex::new(None);
 
 pub struct AppState {
     pub config: Mutex<AppConfig>,
+    pub shortcut_status: Mutex<ShortcutRegistrationReport>,
+}
+
+#[tauri::command]
+pub fn get_platform() -> &'static str {
+    std::env::consts::OS
+}
+
+#[tauri::command]
+pub fn get_shortcut_status(state: State<'_, AppState>) -> ShortcutRegistrationReport {
+    state.shortcut_status.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn update_shortcuts(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    shortcut: ShortcutConfig,
+) -> Result<ShortcutRegistrationReport, String> {
+    let previous = state.config.lock().unwrap().shortcut.clone();
+    let (normalized, report) =
+        crate::shortcuts::apply_updated_shortcuts(&app, &previous, &shortcut)?;
+
+    {
+        let mut config = state.config.lock().unwrap();
+        config.shortcut = normalized;
+        crate::config::save_config(&config).map_err(|e| e.to_string())?;
+    }
+    *state.shortcut_status.lock().unwrap() = report.clone();
+    Ok(report)
 }
 
 #[tauri::command]
@@ -17,10 +50,64 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
+pub fn save_config(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    config: AppConfig,
+) -> Result<(), String> {
     crate::config::save_config(&config).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    crate::keyboard_hook_macos::set_double_copy_enabled(
+        app,
+        config.shortcut.double_copy_enabled,
+        config.shortcut.double_copy_threshold_ms,
+    );
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     *state.config.lock().unwrap() = config;
     Ok(())
+}
+
+#[tauri::command]
+pub fn check_accessibility_permission(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let trusted = crate::keyboard_hook_macos::is_accessibility_trusted();
+        if trusted && !crate::keyboard_hook_macos::is_hook_running() {
+            let (enabled, threshold_ms) = {
+                let cfg = state.config.lock().unwrap();
+                (
+                    cfg.shortcut.double_copy_enabled,
+                    cfg.shortcut.double_copy_threshold_ms,
+                )
+            };
+            if enabled {
+                crate::keyboard_hook_macos::start_global_hook(app, threshold_ms);
+            }
+        }
+        trusted
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, state);
+        true
+    }
+}
+
+#[tauri::command]
+pub fn open_accessibility_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            .spawn()
+            .map_err(|e| format!("Failed to open System Settings: {}", e))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -507,6 +594,7 @@ pub async fn open_google_translate(app: tauri::AppHandle, url: String, x: f64, y
     use tauri::{Manager, Position, Size, Url, WebviewBuilder, WebviewUrl};
     let label = "google-translate";
     let parsed_url: Url = url.parse().map_err(|e| format!("invalid url: {}", e))?;
+    let _open_guard = EMBEDDED_WEBVIEW_OPEN_LOCK.lock().await;
     if let Some(w) = app.get_webview(label) {
         let _ = w.navigate(parsed_url);
         let _ = w.set_position(Position::Logical(tauri::LogicalPosition { x, y }));
@@ -523,10 +611,10 @@ pub async fn open_google_translate(app: tauri::AppHandle, url: String, x: f64, y
         .join("llm-translator")
         .join("google-translate-webview");
 
-    let webview_builder = WebviewBuilder::new(label, WebviewUrl::External(parsed_url))
-        .transparent(true)
-        .auto_resize()
-        .data_directory(data_dir);
+    let webview_builder = WebviewBuilder::new(label, WebviewUrl::External(parsed_url));
+    #[cfg(not(target_os = "macos"))]
+    let webview_builder = webview_builder.transparent(true);
+    let webview_builder = webview_builder.auto_resize().data_directory(data_dir);
 
     main_window
         .add_child(
@@ -661,7 +749,102 @@ const CHATGPT_TRANSLATE_LABEL: &str = "chatgpt-translate";
 
 fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<(), String> {
     let hide_lp_val = if hide_lp { "true" } else { "false" };
-    let js = "(function () {\n  var hideLpElements = ".to_string() + hide_lp_val + ";\n" + r#"
+    let is_macos_val = if cfg!(target_os = "macos") { "true" } else { "false" };
+    let macos_layout_js = if cfg!(target_os = "macos") {
+        r#"
+  if (!document.getElementById('llm-translator-chatgpt-macos-layout')) {
+    const macStyle = document.createElement('style');
+    macStyle.id = 'llm-translator-chatgpt-macos-layout';
+    document.documentElement.appendChild(macStyle);
+  }
+  const macStyle = document.getElementById('llm-translator-chatgpt-macos-layout');
+  macStyle.textContent = `
+      html, body { max-width: 100% !important; overflow-x: hidden !important; }
+      [data-llm-chatgpt-width-wrapper="true"] {
+        display: block !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-width-wrapper="true"] > * {
+        grid-column: 1 / -1 !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-outer="true"],
+      [data-llm-chatgpt-container="true"],
+      [data-llm-chatgpt-form="true"],
+      [data-llm-chatgpt-translate-row="true"],
+      [data-llm-chatgpt-column="true"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-outer="true"],
+      [data-llm-chatgpt-container="true"],
+      [data-llm-chatgpt-form="true"] {
+        width: 100% !important;
+      }
+      [data-llm-chatgpt-outer="true"] {
+        min-height: 0 !important;
+        height: calc(100vh - var(--llm-chatgpt-top-offset, 0px)) !important;
+        max-height: calc(100vh - var(--llm-chatgpt-top-offset, 0px)) !important;
+        overflow: hidden !important;
+      }
+      main[data-llm-chatgpt-container="true"],
+      [data-llm-chatgpt-container="true"] {
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        overflow: hidden !important;
+      }
+      [data-llm-chatgpt-language-row="true"] {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-language-row="true"] > * { min-width: 0 !important; max-width: 100% !important; }
+      [data-llm-chatgpt-language-row="true"] > * > *,
+      [data-llm-chatgpt-language-row="true"] button,
+      [data-llm-chatgpt-language-row="true"] button[role="combobox"] {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-translate-row="true"] {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+      @media (max-width: 720px) {
+        [data-llm-chatgpt-translate-row="true"] {
+          grid-template-columns: minmax(0, 1fr) !important;
+        }
+      }
+      [data-llm-chatgpt-column="true"] > *,
+      [data-llm-chatgpt-column="true"] > * > *,
+      [data-llm-chatgpt-column="true"] textarea,
+      [data-llm-chatgpt-result-wrapper="true"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      [data-llm-chatgpt-source-textarea="true"],
+      [data-llm-chatgpt-target-textarea="true"] {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+    `;
+"#
+    } else {
+        ""
+    };
+    let js = ("(function () {\n  var hideLpElements = ".to_string() + hide_lp_val + ";\n  var isMacOs = " + is_macos_val + ";\n" + r#"
   const STYLE_ID = 'llm-translator-chatgpt-cleanup-style';
   const HIDDEN_ATTR = 'data-llm-chatgpt-hidden';
 
@@ -709,10 +892,16 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
         display: none !important;
       }
 
-      /* Collapse sidebar column in grid container */
-      [class*="x67ebes"],
-      div:has(> aside) {
-        grid-template-columns: 0px minmax(0, 1fr) !important;
+      /* Collapse only the grid identified from the live sidebar DOM. */
+      [data-llm-chatgpt-sidebar-grid="true"] {
+        grid-template-columns: minmax(0, 1fr) !important;
+      }
+      [data-llm-chatgpt-sidebar-branch="true"] {
+        display: none !important;
+      }
+      [data-llm-chatgpt-sidebar-content="true"] {
+        grid-column: 1 / -1 !important;
+        min-width: 0 !important;
       }
 
       /* Unconstrain ancestor wrappers above outer (Tailwind/StyleX max-w-* / mx-auto) */
@@ -854,6 +1043,8 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
     document.documentElement.appendChild(style);
   }
 
+  __MACOS_LAYOUT_JS__
+
   function norm(s) {
     return (s || '').replace(/\s+/g, ' ').trim();
   }
@@ -862,6 +1053,89 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
     if (!el) return;
     if (el.getAttribute(HIDDEN_ATTR) === 'true') return;
     el.setAttribute(HIDDEN_ATTR, 'true');
+  }
+
+  function markChatGptSidebarGrid() {
+    document.querySelectorAll(
+      '[data-llm-chatgpt-sidebar-grid="true"], [data-llm-chatgpt-sidebar-branch="true"], [data-llm-chatgpt-sidebar-content="true"]'
+    ).forEach(function(el) {
+      el.removeAttribute('data-llm-chatgpt-sidebar-grid');
+      el.removeAttribute('data-llm-chatgpt-sidebar-branch');
+      el.removeAttribute('data-llm-chatgpt-sidebar-content');
+    });
+
+    var sidebarMarkers = [
+      '新しいチャット', 'Deep research', 'プランと料金を見る',
+      '自分に合った回答を得る', 'New chat', 'Upgrade plan'
+    ];
+    var candidates = Array.from(document.querySelectorAll(
+      '#stage-slideover-sidebar, aside, [id*="sidebar"], [class*="sidebar"], nav'
+    ));
+
+    function containsTranslationUi(el) {
+      return !!el.querySelector(
+        'textarea, input, [contenteditable="true"], [role="combobox"], button[role="combobox"], button.interactive-button.interactive-button-secondary'
+      );
+    }
+
+    var sidebars = candidates.filter(function(el) {
+      if (el.id === 'stage-slideover-sidebar') return true;
+      var text = norm(el.textContent || el.innerText || '');
+      var aria = norm(el.getAttribute('aria-label') || '');
+      return !containsTranslationUi(el) && (
+        sidebarMarkers.some(function(marker) { return text.includes(marker); }) ||
+        /\b(sidebar|navigation panel)\b/i.test(aria)
+      );
+    });
+
+    // ChatGPT can leave an outer, animated sidebar shell visible after the
+    // <aside>/<nav> contents have been hidden. Find that shell by its live
+    // sidebar text and geometry; the current shell is a 260px-wide DIV with
+    // no stable id or sidebar class.
+    var visibleShells = Array.from(document.querySelectorAll(
+      'div, section, aside, nav, [id*="sidebar"], [class*="sidebar"]'
+    )).filter(function(el) {
+      if (containsTranslationUi(el)) return false;
+      var text = norm(el.textContent || el.innerText || '');
+      if (!sidebarMarkers.some(function(marker) { return text.includes(marker); })) return false;
+      var rect = el.getBoundingClientRect();
+      var style = window.getComputedStyle(el);
+      var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      return style.display !== 'none' && style.visibility !== 'hidden' &&
+        Number(style.opacity || 1) > 0 && rect.left <= 8 && rect.width >= 180 &&
+        rect.width <= 340 && rect.width < viewportWidth * 0.5 && rect.height > 0;
+    });
+    visibleShells.forEach(function(el) {
+      cleanupLog('hiding visible sidebar shell: ' + el.tagName + '.' + String(el.className || '').slice(0, 100));
+      hide(el);
+    });
+
+    sidebars.forEach(function(sidebar) {
+      var parent = sidebar.parentElement;
+      while (parent) {
+        var children = Array.from(parent.children);
+        var style = window.getComputedStyle(parent);
+        var columns = (style.gridTemplateColumns || '').trim();
+
+        var sidebarBranch = children.find(function(child) {
+          return child === sidebar || child.contains(sidebar);
+        });
+        var contentBranch = children.find(function(child) {
+          return child !== sidebarBranch && containsTranslationUi(child);
+        });
+
+        if (style.display === 'grid' && children.length === 2 &&
+            sidebarBranch && contentBranch && columns && columns !== 'none') {
+          parent.setAttribute('data-llm-chatgpt-sidebar-grid', 'true');
+          sidebarBranch.setAttribute('data-llm-chatgpt-sidebar-branch', 'true');
+          contentBranch.setAttribute('data-llm-chatgpt-sidebar-content', 'true');
+          cleanupLog('marked live sidebar grid: ' + parent.tagName + '.' + String(parent.className || '').slice(0, 100));
+          break;
+        }
+
+        parent = parent.parentElement;
+      }
+    });
   }
 
   function closestCommonAncestor(a, b) {
@@ -943,7 +1217,18 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
           return !!(span && (span.textContent || '').replace(/\s+/g, ' ').trim().length > 0);
         })
         .sort(function(a, b) { return a.getBoundingClientRect().left - b.getBoundingClientRect().left; });
-      return fallback;
+      if (fallback.length === 2) return fallback;
+
+      var ariaLangButtons = Array.from(root.querySelectorAll('button[aria-label]'))
+        .filter(function(b) {
+          var r = b.getBoundingClientRect();
+          var s = window.getComputedStyle(b);
+          if (!(r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden')) return false;
+          var aria = b.getAttribute('aria-label') || '';
+          return /翻訳元の言語|翻訳先の言語|Source language|Target language|Translate from|Translate to/i.test(aria);
+        })
+        .sort(function(a, b) { return a.getBoundingClientRect().left - b.getBoundingClientRect().left; });
+      return ariaLangButtons.slice(0, 2);
     }
 
     var buttons = getLanguageCandidates();
@@ -1005,13 +1290,20 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
         outer.setAttribute('data-llm-chatgpt-outer', 'true');
       }
 
-      // Walk up to 3 ancestor levels above outer to unconstrain Tailwind max-w-* / mx-auto
+      // Walk up to 5 ancestor levels above outer (stopping before #web-mobile-root/body) to unconstrain fixed grid/max-width wrappers
       if (outer) {
+        if (isMacOs) {
+          var topOffset = Math.max(0, Math.round(outer.getBoundingClientRect().top));
+          if (topOffset < window.innerHeight - 120) {
+            document.documentElement.style.setProperty('--llm-chatgpt-top-offset', topOffset + 'px');
+          }
+        }
         var ancestor = outer.parentElement;
-        for (var i = 0; ancestor && i < 3; i += 1) {
+        for (var i = 0; ancestor && i < 5; i += 1) {
           if (
             ancestor !== document.body &&
             ancestor !== document.documentElement &&
+            ancestor.id !== 'web-mobile-root' &&
             ancestor.contains(container)
           ) {
             ancestor.setAttribute('data-llm-chatgpt-width-wrapper', 'true');
@@ -1078,6 +1370,9 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
     try {
       cleanupLog('applyCleanup start');
       cleanupLog('cleanup: hide LP elements = ' + hideLpElements);
+      // Find the current grid from the sidebar and translation form instead of
+      // relying on ChatGPT's generated CSS class names or a fixed DOM depth.
+      markChatGptSidebarGrid();
       // 1. Left sidebar — exact ID match only
       document.querySelectorAll('#stage-slideover-sidebar').forEach(hide);
 
@@ -1407,7 +1702,9 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
         } finally {
           observer.observe(document.documentElement, {
             childList: true,
-            subtree: true
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class', 'style', 'aria-hidden', 'aria-expanded', 'data-state', 'data-testid']
           });
         }
       }, 200);
@@ -1415,13 +1712,15 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
 
     observer.observe(document.documentElement, {
       childList: true,
-      subtree: true
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'aria-hidden', 'aria-expanded', 'data-state', 'data-testid']
     });
 
     cleanupLog('cleanup: CSS injected, observer installed');
   }
 })();
-"#;
+"#).replace("__MACOS_LAYOUT_JS__", macos_layout_js);
     w.eval(js)
         .map_err(|e| format!("failed to apply ChatGPT Translate cleanup: {}", e))
 }
@@ -1449,6 +1748,7 @@ pub async fn open_chatgpt_translate(app: tauri::AppHandle, url: String, x: f64, 
     use tauri::{Manager, Position, Size, Url, WebviewBuilder, WebviewUrl};
     let label = CHATGPT_TRANSLATE_LABEL;
     let parsed_url: Url = url.parse().map_err(|e| format!("invalid url: {}", e))?;
+    let _open_guard = EMBEDDED_WEBVIEW_OPEN_LOCK.lock().await;
     if let Some(w) = app.get_webview(label) {
         let _ = w.set_position(Position::Logical(tauri::LogicalPosition { x, y }));
         let _ = w.set_size(Size::Logical(tauri::LogicalSize { width, height }));
@@ -1464,10 +1764,10 @@ pub async fn open_chatgpt_translate(app: tauri::AppHandle, url: String, x: f64, 
         .join("llm-translator")
         .join("chatgpt-translate-webview");
 
-    let webview_builder = WebviewBuilder::new(label, WebviewUrl::External(parsed_url))
-        .transparent(true)
-        .auto_resize()
-        .data_directory(data_dir);
+    let webview_builder = WebviewBuilder::new(label, WebviewUrl::External(parsed_url));
+    #[cfg(not(target_os = "macos"))]
+    let webview_builder = webview_builder.transparent(true);
+    let webview_builder = webview_builder.auto_resize().data_directory(data_dir);
 
 
     main_window
@@ -1478,6 +1778,9 @@ pub async fn open_chatgpt_translate(app: tauri::AppHandle, url: String, x: f64, 
         )
         .map_err(|e| e.to_string())?;
 
+    if let Ok(mut b) = LAST_CHATGPT_WEBVIEW_BOUNDS.lock() {
+        *b = Some((true, x, y, width, height));
+    }
     schedule_chatgpt_translate_cleanup(app.clone());
     Ok(())
 }
@@ -1493,6 +1796,9 @@ pub async fn set_chatgpt_translate_visible(
 ) -> Result<(), String> {
     use tauri::Manager;
     let w = app.get_webview(CHATGPT_TRANSLATE_LABEL).ok_or("webview not found")?;
+    if let Ok(mut b) = LAST_CHATGPT_WEBVIEW_BOUNDS.lock() {
+        *b = Some((visible, x, y, width, height));
+    }
     if visible {
         let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
         let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
@@ -1545,7 +1851,21 @@ pub async fn get_chatgpt_translate_url(app: tauri::AppHandle) -> Result<String, 
 pub async fn debug_chatgpt_translate_dom(app: tauri::AppHandle) -> Result<String, String> {
     use tauri::Manager;
     let w = app.get_webview(CHATGPT_TRANSLATE_LABEL).ok_or("webview not found")?;
-    let js = r#"
+    let host_bounds_json = {
+        let bounds_info = LAST_CHATGPT_WEBVIEW_BOUNDS.lock().ok().and_then(|g| *g);
+        let scale = app
+            .get_webview_window("main")
+            .and_then(|mw| mw.scale_factor().ok())
+            .unwrap_or(1.0);
+        match bounds_info {
+            Some((vis, bx, by, bw, bh)) => serde_json::json!({
+                "visible": vis, "x": bx, "y": by, "width": bw, "height": bh, "mainWindowScaleFactor": scale
+            })
+            .to_string(),
+            None => "null".to_string(),
+        }
+    };
+    let js_template = r#"
 (function(){
   if (location.hash.startsWith('#__llm_dbg=') || location.hash.startsWith('#__llm_htmlcss=')) {
     history.replaceState(null, '', location.pathname + location.search);
@@ -1632,10 +1952,117 @@ pub async fn debug_chatgpt_translate_dom(app: tauri::AppHandle) -> Result<String
     });
   }
   var cleanLocation = location.origin + location.pathname + location.search;
-  var result={location:cleanLocation,candidateCount:candidates.length,candidates:candidates,suggestionContainerChildren:suggestionContainerChildren};
+  function inspectLayoutEl(el, label){
+    if(!el)return null;
+    var r=el.getBoundingClientRect();
+    var cs=getComputedStyle(el);
+    var markers=[];
+    for(var ai=0;ai<el.attributes.length;ai++){
+      var attr=el.attributes[ai];
+      if(attr.name.indexOf('data-llm-chatgpt-')===0){markers.push(attr.name+'='+attr.value);}
+    }
+    return {
+      label:label,
+      tag:el.tagName,
+      id:el.id||'',
+      className:(typeof el.className==='string'?el.className:'').slice(0,160),
+      markers:markers,
+      rect:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)},
+      scrollWidth:el.scrollWidth,
+      clientWidth:el.clientWidth,
+      style:{
+        display:cs.display,
+        position:cs.position,
+        width:cs.width,
+        minWidth:cs.minWidth,
+        maxWidth:cs.maxWidth,
+        gridTemplateColumns:cs.gridTemplateColumns,
+        gridColumn:cs.gridColumn,
+        flex:cs.flex,
+        overflowX:cs.overflowX,
+        boxSizing:cs.boxSizing
+      }
+    };
+  }
+  var markerNames=[
+    'data-llm-chatgpt-width-wrapper',
+    'data-llm-chatgpt-outer',
+    'data-llm-chatgpt-container',
+    'data-llm-chatgpt-form',
+    'data-llm-chatgpt-language-row',
+    'data-llm-chatgpt-translate-row',
+    'data-llm-chatgpt-column',
+    'data-llm-chatgpt-result-wrapper',
+    'data-llm-chatgpt-source-textarea',
+    'data-llm-chatgpt-target-textarea',
+    'data-llm-chatgpt-sidebar-grid'
+  ];
+  var markerCounts={};
+  for(var mi=0;mi<markerNames.length;mi++){
+    markerCounts[markerNames[mi]]=document.querySelectorAll('['+markerNames[mi]+'="true"]').length;
+  }
+  var macStyleEl=document.getElementById('llm-translator-chatgpt-macos-layout');
+  var baseStyleEl=document.getElementById('llm-translator-chatgpt-cleanup-style');
+  var layoutElements=[];
+  var formEl=document.querySelector('[data-llm-chatgpt-form="true"]');
+  var langRowEl=document.querySelector('[data-llm-chatgpt-language-row="true"]');
+  var transRowEl=document.querySelector('[data-llm-chatgpt-translate-row="true"]');
+  var cols=document.querySelectorAll('[data-llm-chatgpt-column="true"]');
+  var srcTa=document.querySelector('[data-llm-chatgpt-source-textarea="true"]')||document.querySelector('textarea:not([readonly])');
+  var dstTa=document.querySelector('[data-llm-chatgpt-target-textarea="true"]')||document.querySelector('textarea[readonly]');
+  if(langRowEl){
+    layoutElements.push(inspectLayoutEl(langRowEl,'language-row'));
+    for(var li=0;li<langRowEl.children.length;li++){
+      layoutElements.push(inspectLayoutEl(langRowEl.children[li],'language-row.child['+li+']'));
+    }
+    var langBtns=langRowEl.querySelectorAll('button');
+    for(var bi=0;bi<langBtns.length&&bi<4;bi++){
+      layoutElements.push(inspectLayoutEl(langBtns[bi],'language-row.button['+bi+']'));
+    }
+  }
+  if(transRowEl){layoutElements.push(inspectLayoutEl(transRowEl,'translate-row'));}
+  for(var ci=0;ci<cols.length;ci++){
+    layoutElements.push(inspectLayoutEl(cols[ci],'column['+ci+']'));
+    if(cols[ci].firstElementChild){
+      layoutElements.push(inspectLayoutEl(cols[ci].firstElementChild,'column['+ci+'].firstChild'));
+    }
+  }
+  if(srcTa){layoutElements.push(inspectLayoutEl(srcTa,'source-textarea'));}
+  if(dstTa){layoutElements.push(inspectLayoutEl(dstTa,'target-textarea'));}
+  if(formEl){
+    var anc=formEl;
+    var depth=0;
+    while(anc&&depth<10){
+      layoutElements.push(inspectLayoutEl(anc,'ancestor['+depth+']'));
+      anc=anc.parentElement;
+      depth++;
+    }
+  }
+  var layoutDiagnostics={
+    hostWebviewBounds: __HOST_WEBVIEW_BOUNDS__,
+    viewport:{
+      innerWidth:window.innerWidth,
+      innerHeight:window.innerHeight,
+      docClientWidth:document.documentElement.clientWidth,
+      docClientHeight:document.documentElement.clientHeight,
+      docScrollWidth:document.documentElement.scrollWidth,
+      docScrollHeight:document.documentElement.scrollHeight,
+      devicePixelRatio:window.devicePixelRatio
+    },
+    styleNodes:{
+      baseStylePresent:!!baseStyleEl,
+      baseStyleLength:baseStyleEl?(baseStyleEl.textContent||'').length:0,
+      macosStylePresent:!!macStyleEl,
+      macosStyleLength:macStyleEl?(macStyleEl.textContent||'').length:0
+    },
+    markerCounts:markerCounts,
+    layoutElements:layoutElements
+  };
+  var result={location:cleanLocation,layoutDiagnostics:layoutDiagnostics,candidateCount:candidates.length,candidates:candidates,suggestionContainerChildren:suggestionContainerChildren};
   window.location.hash='__llm_dbg='+encodeURIComponent(JSON.stringify(result));
 })()"#;
-    w.eval(js).map_err(|e| format!("eval failed: {e}"))?;
+    let js = js_template.replace("__HOST_WEBVIEW_BOUNDS__", &host_bounds_json);
+    w.eval(&js).map_err(|e| format!("eval failed: {e}"))?;
     for i in 0..15 {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let url = w.url().map_err(|e| e.to_string())?;

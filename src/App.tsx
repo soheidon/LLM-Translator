@@ -35,7 +35,7 @@ function loadInitialTab(): TranslateTab {
 export default function App() {
   const [view, setView] = useState<View>('translate');
   const [activeTab, setActiveTab] = useState<TranslateTab>(loadInitialTab);
-  const { config, loading, updateGeneral, updateTranslation, updateShortcut, updateHistory, saveProvider } = useSettings();
+  const { config, platform, shortcutStatus, loading, updateGeneral, updateTranslation, updateShortcut, updateHistory, saveProvider } = useSettings();
 
   useEffect(() => {
     try {
@@ -152,12 +152,17 @@ export default function App() {
       } catch { /* clipboard read error */ }
     });
 
+    const unlistenShowTranslate = listen('show-translate', () => {
+      setView('translate');
+    });
+
     const unlistenHistory = listen('show-history', () => {
       setView('history');
     });
 
     return () => {
       unlistenTranslate.then(fn => fn());
+      unlistenShowTranslate.then(fn => fn());
       unlistenHistory.then(fn => fn());
     };
   }, []);
@@ -208,6 +213,8 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         config={config}
+        platform={platform}
+        shortcutStatus={shortcutStatus}
         translation={translation}
         modes={modes}
         mode={mode}
@@ -533,7 +540,7 @@ function ChatGptTranslatePanel({ consoleLogEnabled }: { consoleLogEnabled?: bool
 }
 
 function AppContent({
-  view, setView, activeTab, setActiveTab, config, translation,
+  view, setView, activeTab, setActiveTab, config, platform, shortcutStatus, translation,
   modes, mode, tone, availableProviders, activeProviderId,
   activeModelRole, onChangeModelRole,
   setMode, setTone, setActiveProviderId,
@@ -697,6 +704,8 @@ function AppContent({
       {view === 'settings' ? (
         <SettingsPanel
           config={config}
+          platform={platform}
+          shortcutStatus={shortcutStatus}
           onUpdateGeneral={updateGeneral}
           onUpdateTranslation={updateTranslation}
           onUpdateShortcut={updateShortcut}
@@ -708,6 +717,7 @@ function AppContent({
         activeTab === 'llm' ? (
           <MainTranslate
             config={config}
+            platform={platform}
             translation={translation}
             mode={mode}
             tone={tone}
@@ -778,6 +788,8 @@ function AppContent({
         onCopyLanguageLog={handleCopyLanguageLog}
         debugMessage={debugMessage}
         defaultProvider={config?.providers?.find((p: any) => p.is_default)}
+        platform={platform}
+        primaryShortcut={config.shortcut.primary}
       />
       )}
     </div>

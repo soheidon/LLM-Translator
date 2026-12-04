@@ -24,7 +24,8 @@
     "button_paste": "貼り付け",
     "button_retranslate": "再翻訳",
     "button_copy": "コピー",
-    "copied": "コピーしました"
+    "copied": "コピーしました",
+    "placeholder_hint_macos": "テキストを選択して Command + C + C で翻訳できます"
   },
   "settings": {
     "sidebar": {
@@ -60,7 +61,18 @@
       "open_history": "履歴を開く",
       "history_enabled": "翻訳履歴を保存する",
       "history_enabled_desc": "過去の翻訳結果をローカルに保存し、後で確認できるようにします",
-      "notification_sound": "通知音"
+      "notification_sound": "通知音",
+      "focus_on_translate_desc_macos": "Command+C+C やショートカットで翻訳が始まったとき、ウィンドウを全ウィンドウの前に表示します",
+      "quick_translate_macos": "Command+C+C クイック翻訳",
+      "quick_translate_macos_desc": "どのアプリでも ⌘C を2回押すとクリップボードの内容を翻訳します",
+      "shortcut_immediate_hint": "変更は即座に適用されます。クリックしてキーを入力（Escでキャンセル）。",
+      "shortcut_press_keys": "キーを入力...",
+      "shortcut_modifier_required": "修飾キー（Ctrl, Alt, Shift）を1つ以上含めてください。",
+      "shortcut_unsupported_key": "このキーはショートカットに使用できません。",
+      "shortcut_register_failed": "ショートカットの登録に失敗しました。",
+      "accessibility_required": "他アプリでの ⌘C+C 検出にはアクセシビリティ権限が必要です。",
+      "open_accessibility_settings": "システム設定を開く",
+      "shortcut_modifier_required_macos": "修飾キー（⌘, ⌃, ⌥, ⇧）を1つ以上含めてください。"
     },
     "api": {
       "title": "API configuration",
@@ -179,7 +191,8 @@
     "msg_console_empty": "コピーするログがありません",
     "msg_log_copied": "件の言語ログをコピーしました",
     "msg_log_empty": "言語ログがありません",
-    "msg_failed": "処理に失敗しました"
+    "msg_failed": "処理に失敗しました",
+    "hint_macos": "Command+C+C で翻訳"
   },
   "languages": {
     "auto": "自動検出",

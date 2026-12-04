@@ -5,9 +5,11 @@ import { useT } from '../i18n/I18nContext';
 import type { AppConfig } from '../types/settings';
 import type { TranslationState } from '../types/translation';
 import type { ModelRole } from '../types/model';
+import { formatShortcutForDisplay, type PlatformKind } from '../utils/shortcuts';
 
 interface Props {
   config: AppConfig;
+  platform: PlatformKind;
   translation: TranslationState & {
     setSourceText: (text: string) => void;
     translate: (params: any) => Promise<any>;
@@ -20,7 +22,7 @@ interface Props {
   modelRole: ModelRole;
 }
 
-export function MainTranslate({ config, translation, mode, tone, providerId, modelRole }: Props) {
+export function MainTranslate({ config, platform, translation, mode, tone, providerId, modelRole }: Props) {
   const { t } = useT();
   const { sourceText, translatedText, isTranslating, error, setSourceText, translate, clear } = translation;
 
@@ -141,7 +143,11 @@ export function MainTranslate({ config, translation, mode, tone, providerId, mod
           />
           {!sourceText && (
             <div className="pane-hint">
-              {t('main.placeholder_hint')}
+              {platform === 'macos'
+                ? t('main.placeholder_hint_macos', {
+                    shortcut: formatShortcutForDisplay(config.shortcut.primary, platform),
+                  })
+                : t('main.placeholder_hint')}
             </div>
           )}
         </div>

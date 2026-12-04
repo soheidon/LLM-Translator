@@ -3,6 +3,7 @@ import type { ProviderConfig } from '../types/provider';
 import type { TranslateTab } from './TabBar';
 import type { ModelRole } from '../types/model';
 import { useT } from '../i18n/I18nContext';
+import { formatShortcutForDisplay, type PlatformKind } from '../utils/shortcuts';
 
 function providerShortName(provider: ProviderConfig): string {
   const shortNames: Record<string, string> = {
@@ -45,9 +46,11 @@ interface Props {
   onCopyLanguageLog?: () => void;
   debugMessage?: string;
   defaultProvider?: ProviderConfig;
+  platform: PlatformKind;
+  primaryShortcut: string;
 }
 
-export function StatusBar({ modes, mode, tone, availableProviders, activeProviderId, activeModelRole, activeTab, onChangeMode, onChangeTone, onChangeProvider, onChangeModelRole, onSettings, chatgptDebugEnabled, chatgptHtmlCssDebugEnabled, chatgptConsoleLogEnabled, onDebugChatgptDom, onDebugChatgptHtmlCss, onCopyConsoleLog, onCopyLanguageLog, debugMessage, defaultProvider }: Props) {
+export function StatusBar({ modes, mode, tone, availableProviders, activeProviderId, activeModelRole, activeTab, onChangeMode, onChangeTone, onChangeProvider, onChangeModelRole, onSettings, chatgptDebugEnabled, chatgptHtmlCssDebugEnabled, chatgptConsoleLogEnabled, onDebugChatgptDom, onDebugChatgptHtmlCss, onCopyConsoleLog, onCopyLanguageLog, debugMessage, defaultProvider, platform, primaryShortcut }: Props) {
   const { t } = useT();
   const showLlmControls = activeTab === 'llm';
 
@@ -63,7 +66,13 @@ export function StatusBar({ modes, mode, tone, availableProviders, activeProvide
   return (
     <footer className="status-bar">
       <div className="status-left">
-        <span className="status-hint">{t('status_bar.hint')}</span>
+        <span className="status-hint">
+          {platform === 'macos'
+            ? t('status_bar.hint_macos', {
+                shortcut: formatShortcutForDisplay(primaryShortcut, platform),
+              })
+            : t('status_bar.hint')}
+        </span>
       </div>
       <div className="status-right">
         <span className="status-version">{t('app.version')}</span>

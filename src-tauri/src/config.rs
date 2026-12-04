@@ -52,6 +52,8 @@ pub struct ShortcutConfig {
     pub open_history: String,
     pub double_copy_enabled: bool,
     pub double_copy_threshold_ms: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub macos_defaults_migrated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -361,13 +363,7 @@ impl Default for AppConfig {
                 chatgpt_translate_html_css_debug_tool: false,
                 chatgpt_translate_hide_lp: true,
             },
-            shortcut: ShortcutConfig {
-                primary: "Ctrl+Shift+C".to_string(),
-                open_window: "Ctrl+Alt+T".to_string(),
-                open_history: "Ctrl+Alt+H".to_string(),
-                double_copy_enabled: true,
-                double_copy_threshold_ms: 400,
-            },
+            shortcut: default_shortcut_config(),
             providers,
             translation: TranslationConfig {
                 source_lang: "auto".to_string(),
@@ -437,8 +433,53 @@ pub fn load_config() -> AppConfig {
             .unwrap_or(usize::MAX)
     });
 
+    #[cfg(target_os = "macos")]
+    migrate_macos_shortcut_defaults(&mut config.shortcut);
+
     let _ = save_config(&config);
     config
+}
+
+fn default_shortcut_config() -> ShortcutConfig {
+    #[cfg(target_os = "macos")]
+    {
+        ShortcutConfig {
+            primary: "Command+Shift+C".to_string(),
+            open_window: "Command+Option+T".to_string(),
+            open_history: "Command+Option+Y".to_string(),
+            double_copy_enabled: true,
+            double_copy_threshold_ms: 400,
+            macos_defaults_migrated: true,
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        ShortcutConfig {
+            primary: "Ctrl+Shift+C".to_string(),
+            open_window: "Ctrl+Alt+T".to_string(),
+            open_history: "Ctrl+Alt+H".to_string(),
+            double_copy_enabled: true,
+            double_copy_threshold_ms: 400,
+            macos_defaults_migrated: false,
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn migrate_macos_shortcut_defaults(shortcut: &mut ShortcutConfig) {
+    if shortcut.macos_defaults_migrated {
+        return;
+    }
+    if shortcut.primary == "Ctrl+Shift+C" {
+        shortcut.primary = "Command+Shift+C".to_string();
+    }
+    if shortcut.open_window == "Ctrl+Alt+T" {
+        shortcut.open_window = "Command+Option+T".to_string();
+    }
+    if shortcut.open_history == "Ctrl+Alt+H" {
+        shortcut.open_history = "Command+Option+Y".to_string();
+    }
+    shortcut.macos_defaults_migrated = true;
 }
 
 pub fn save_config(config: &AppConfig) -> anyhow::Result<()> {
@@ -480,5 +521,56 @@ pub fn read_env_var(name: &str) -> Result<String, std::env::VarError> {
     }
 
     Err(std::env::VarError::NotPresent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_shortcut_config_deserializes_without_migration_flag() {
+        let json = r#"{
+            "primary": "Ctrl+Shift+C",
+            "open_window": "Ctrl+Alt+T",
+            "open_history": "Ctrl+Alt+H",
+            "double_copy_enabled": true,
+            "double_copy_threshold_ms": 400
+        }"#;
+        let parsed: ShortcutConfig = serde_json::from_str(json).unwrap();
+        assert!(!parsed.macos_defaults_migrated);
+        assert_eq!(parsed.primary, "Ctrl+Shift+C");
+    }
+
+    #[test]
+    fn macos_migration_converts_builtin_defaults_only() {
+        let mut builtin = ShortcutConfig {
+            primary: "Ctrl+Shift+C".to_string(),
+            open_window: "Ctrl+Alt+T".to_string(),
+            open_history: "Ctrl+Alt+H".to_string(),
+            double_copy_enabled: true,
+            double_copy_threshold_ms: 400,
+            macos_defaults_migrated: false,
+        };
+        migrate_macos_shortcut_defaults(&mut builtin);
+        assert_eq!(builtin.primary, "Command+Shift+C");
+        assert_eq!(builtin.open_window, "Command+Option+T");
+        assert_eq!(builtin.open_history, "Command+Option+Y");
+        assert!(builtin.macos_defaults_migrated);
+
+        let mut custom = ShortcutConfig {
+            primary: "Ctrl+Alt+C".to_string(),
+            open_window: "Command+Option+W".to_string(),
+            open_history: "Ctrl+Alt+H".to_string(),
+            double_copy_enabled: false,
+            double_copy_threshold_ms: 500,
+            macos_defaults_migrated: false,
+        };
+        migrate_macos_shortcut_defaults(&mut custom);
+        assert_eq!(custom.primary, "Ctrl+Alt+C");
+        assert_eq!(custom.open_window, "Command+Option+W");
+        assert_eq!(custom.open_history, "Command+Option+Y");
+        assert!(!custom.double_copy_enabled);
+        assert!(custom.macos_defaults_migrated);
+    }
 }
 

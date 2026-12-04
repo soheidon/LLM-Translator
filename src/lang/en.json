@@ -24,7 +24,8 @@
     "button_paste": "Paste",
     "button_retranslate": "Retranslate",
     "button_copy": "Copy",
-    "copied": "Copied"
+    "copied": "Copied",
+    "placeholder_hint_macos": "Select text and press Command+C+C to translate"
   },
   "settings": {
     "sidebar": {
@@ -60,7 +61,18 @@
       "open_history": "Open History",
       "history_enabled": "Save Translation History",
       "history_enabled_desc": "Save past translations locally for later review.",
-      "notification_sound": "Notification Sound"
+      "notification_sound": "Notification Sound",
+      "focus_on_translate_desc_macos": "Bring window to foreground when translation is triggered by Command+C+C or shortcut.",
+      "quick_translate_macos": "Command+C+C Quick Translate",
+      "quick_translate_macos_desc": "Press ⌘C twice in any app to translate clipboard content.",
+      "shortcut_immediate_hint": "Applied immediately. Click to record a new shortcut (Esc to cancel).",
+      "shortcut_press_keys": "Press keys...",
+      "shortcut_modifier_required": "Include at least one modifier key (Ctrl, Alt, Shift).",
+      "shortcut_unsupported_key": "This key cannot be used for global shortcuts.",
+      "shortcut_register_failed": "Failed to register shortcut.",
+      "accessibility_required": "Accessibility permission is required to detect ⌘C+C across apps.",
+      "open_accessibility_settings": "Open System Settings",
+      "shortcut_modifier_required_macos": "Include at least one modifier key (⌘, ⌃, ⌥, ⇧)."
     },
     "api": {
       "title": "API configuration",
@@ -132,7 +144,20 @@
       "debug_tool": "DOM diagnostic tool",
       "debug_tool_desc": "When enabled, shows a DOM diagnostic button in the browser toolbar"
     },
-    "chatgpt_translate": { "title": "chatGPT Translate", "desc": "Set source and target languages for the chatGPT Translate tab.", "source_lang": "Source language", "target_lang": "Target language", "hide_lp": "Hide landing page elements", "hide_lp_desc": "Hide header navigation and marketing sections in the ChatGPT Translate tab (takes effect after reload).", "debug_tool": "DOM diagnostic tool", "debug_tool_desc": "Show a DOM diagnostic button in the ChatGPT Translate tab", "html_css_debug_tool": "HTML+CSS diagnostic tool", "html_css_debug_tool_desc": "Show an HTML structure and computed CSS diagnostic button in the ChatGPT Translate tab", "console_log": "ChatGPT console log", "console_log_desc": "Record console information from the ChatGPT Translate tab" }
+    "chatgpt_translate": {
+      "title": "chatGPT Translate",
+      "desc": "Set source and target languages for the chatGPT Translate tab.",
+      "source_lang": "Source language",
+      "target_lang": "Target language",
+      "hide_lp": "Hide landing page elements",
+      "hide_lp_desc": "Hide header navigation and marketing sections in the ChatGPT Translate tab (takes effect after reload).",
+      "debug_tool": "DOM diagnostic tool",
+      "debug_tool_desc": "Show a DOM diagnostic button in the ChatGPT Translate tab",
+      "html_css_debug_tool": "HTML+CSS diagnostic tool",
+      "html_css_debug_tool_desc": "Show an HTML structure and computed CSS diagnostic button in the ChatGPT Translate tab",
+      "console_log": "ChatGPT console log",
+      "console_log_desc": "Record console information from the ChatGPT Translate tab"
+    }
   },
   "history_panel": {
     "title": "History",
@@ -166,7 +191,8 @@
     "msg_console_empty": "No console log entries",
     "msg_log_copied": "language log entries copied",
     "msg_log_empty": "No language log entries",
-    "msg_failed": "Failed"
+    "msg_failed": "Failed",
+    "hint_macos": "Command+C+C to translate"
   },
   "languages": {
     "auto": "Auto Detect",

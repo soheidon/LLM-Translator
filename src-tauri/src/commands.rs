@@ -2496,12 +2496,17 @@ pub async fn set_chatgpt_translate_languages(
     return 'translate-' + kind + '-language-';
   }
   function findMenu(kind, button) {
+    const prefix = optionPrefix(kind);
+    const otherPrefix = optionPrefix(kind === 'source' ? 'target' : 'source');
     const controls = button && button.getAttribute('aria-controls');
     if (controls) {
       const controlled = document.getElementById(controls);
-      if (visible(controlled)) return controlled;
+      if (visible(controlled)) {
+        const hasOtherPrefix = Array.from(controlled.querySelectorAll('[role="option"], [role="menuitem"], button'))
+          .some(function(option) { return (option.id || '').startsWith(otherPrefix); });
+        if (!hasOtherPrefix) return controlled;
+      }
     }
-    const prefix = optionPrefix(kind);
     const menus = Array.from(document.querySelectorAll('[role="listbox"], [role="dialog"]')).filter(visible);
     const prefixedMenu = menus.find(function(menu) {
       return Array.from(menu.querySelectorAll('[role="option"], [role="menuitem"], button'))
@@ -2509,7 +2514,9 @@ pub async fn set_chatgpt_translate_languages(
     });
     if (prefixedMenu) return prefixedMenu;
     const optionMenus = menus.filter(function(menu) {
-      return menu.querySelector('[role="option"], [role="menuitem"]');
+      if (!menu.querySelector('[role="option"], [role="menuitem"]')) return false;
+      return !Array.from(menu.querySelectorAll('[role="option"], [role="menuitem"], button'))
+        .some(function(option) { return (option.id || '').startsWith(otherPrefix); });
     });
     if (!button || optionMenus.length === 0) return null;
     const buttonRect = button.getBoundingClientRect();
@@ -2530,15 +2537,17 @@ pub async fn set_chatgpt_translate_languages(
   }
   function findOption(kind, code, aliases, button) {
     const prefix = optionPrefix(kind);
+    const otherPrefix = optionPrefix(kind === 'source' ? 'target' : 'source');
     const menu = findMenu(kind, button);
     const expectedId = kind === 'source' && code === 'auto' ? prefix + 'detect' : null;
     if (expectedId) {
       const detectOption = document.getElementById(expectedId);
       if (visible(detectOption) && (!menu || menu.contains(detectOption))) return detectOption;
     }
-    const allOptions = menu
+    const allOptions = (menu
       ? Array.from(menu.querySelectorAll('[role="option"], [role="menuitem"], button')).filter(visible)
-      : Array.from(document.querySelectorAll('[role="option"], [role="menuitem"]')).filter(visible);
+      : Array.from(document.querySelectorAll('[role="option"], [role="menuitem"]')).filter(visible)
+    ).filter(function(option) { return !(option.id || '').startsWith(otherPrefix); });
     const prefixed = allOptions.filter(function(option) { return (option.id || '').startsWith(prefix); });
     const candidates = prefixed.length ? prefixed : allOptions;
     const normalizedAliases = aliases.filter(Boolean).map(normalize);
@@ -2673,6 +2682,10 @@ pub async fn set_chatgpt_translate_languages(
     if (!isCurrentRun()) return;
     buttons = getLanguageButtons();
     if (sourceStatus !== 'matched') await closeMenu('source', buttons.source);
+    for (let attempt = 0; attempt < 15 && isMenuOpen('source', buttons.source); attempt += 1) {
+      if (!isCurrentRun()) return;
+      await wait(50);
+    }
     const targetStatus = await selectLanguage('target', params.targetCode, buttons.target, params.targetLabel, targetAliases);
     if (!isCurrentRun()) return;
     buttons = getLanguageButtons();

@@ -919,9 +919,9 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
         margin: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
-        min-height: 100vh !important;
-        height: 100vh !important;
-        max-height: 100vh !important;
+        min-height: 0 !important;
+        height: calc(100vh - var(--llm-chatgpt-top-offset, 0px)) !important;
+        max-height: calc(100vh - var(--llm-chatgpt-top-offset, 0px)) !important;
         display: flex !important;
         flex-direction: column !important;
         overflow: visible !important;
@@ -931,9 +931,9 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
       /* Container (main): center and fit translation UI within available area */
       main[data-llm-chatgpt-container="true"],
       [data-llm-chatgpt-container="true"] {
-        min-height: 100vh !important;
-        height: 100vh !important;
-        max-height: 100vh !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
         width: 100% !important;
         max-width: none !important;
         box-sizing: border-box !important;
@@ -1292,11 +1292,9 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
 
       // Walk up to 5 ancestor levels above outer (stopping before #web-mobile-root/body) to unconstrain fixed grid/max-width wrappers
       if (outer) {
-        if (isMacOs) {
-          var topOffset = Math.max(0, Math.round(outer.getBoundingClientRect().top));
-          if (topOffset < window.innerHeight - 120) {
-            document.documentElement.style.setProperty('--llm-chatgpt-top-offset', topOffset + 'px');
-          }
+        var topOffset = Math.max(0, Math.round(outer.getBoundingClientRect().top));
+        if (topOffset < window.innerHeight - 120) {
+          document.documentElement.style.setProperty('--llm-chatgpt-top-offset', topOffset + 'px');
         }
         var ancestor = outer.parentElement;
         for (var i = 0; ancestor && i < 5; i += 1) {

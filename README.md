@@ -49,12 +49,21 @@ A Windows desktop app for quick translation — just like DeepL Desktop, select 
 
 ## Requirements
 
-- Windows 10 / Windows 11
+- Windows 10 / Windows 11, or macOS (Apple Silicon)
 - An API key for each AI provider you want to use
 
 ## Installation
 
+### Windows
 Download the latest `LLM-Translator-Desktop-Setup.exe` from [Releases](https://github.com/soheidon/LLM-Translator/releases) and run it. The installer offers 11 languages to choose from on launch (your selection is remembered for future installs).
+
+### macOS (Apple Silicon)
+Download `LLMTranslator_0.5.0_aarch64.dmg` from [Releases](https://github.com/soheidon/LLM-Translator/releases) and drag `LLMTranslator.app` into `Applications`.
+Because the macOS build is not notarized with an Apple Developer ID, remove the quarantine attribute once before opening:
+
+```bash
+xattr -cr /Applications/LLMTranslator.app
+```
 
 ## Usage
 

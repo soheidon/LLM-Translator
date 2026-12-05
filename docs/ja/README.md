@@ -48,12 +48,21 @@ DeepL Desktop のように、任意のアプリで選択したテキストを Ct
 
 ## 必要環境
 
-- Windows 10 / Windows 11
+- Windows 10 / Windows 11、または macOS (Apple Silicon)
 - 各 AI プロバイダの API キー
 
 ## インストール
 
+### Windows
 [Releases](https://github.com/soheidon/LLM-Translator/releases) から最新の `LLM-Translator-Desktop-Setup.exe` をダウンロードして実行してください。インストーラー起動時に 11 言語から選択可能です（選択は次回以降記憶されます）。
+
+### macOS (Apple Silicon)
+[Releases](https://github.com/soheidon/LLM-Translator/releases) から `LLMTranslator_0.5.0_aarch64.dmg` をダウンロードし、`LLMTranslator.app` を `Applications` フォルダにコピーしてください。
+macOS 版は未公証ビルドのため、初回起動前にターミナルで検疫属性を解除してください：
+
+```bash
+xattr -cr /Applications/LLMTranslator.app
+```
 
 ## 使い方
 

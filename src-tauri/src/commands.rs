@@ -645,6 +645,8 @@ pub async fn set_google_translate_visible(
         let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
         let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
         let _ = w.show();
+        #[cfg(target_os = "macos")]
+        ensure_child_webview_on_top(&w);
     } else {
         let _ = w.hide();
     }
@@ -1095,15 +1097,19 @@ fn apply_chatgpt_translate_cleanup(w: &tauri::Webview, hide_lp: bool) -> Result<
     var visibleShells = Array.from(document.querySelectorAll(
       'div, section, aside, nav, [id*="sidebar"], [class*="sidebar"]'
     )).filter(function(el) {
+      if (el === document.body || el === document.documentElement || el.id === 'web-mobile-root') return false;
       if (containsTranslationUi(el)) return false;
       var text = norm(el.textContent || el.innerText || '');
-      if (!sidebarMarkers.some(function(marker) { return text.includes(marker); })) return false;
+      var hasSidebarRail = Boolean(el.querySelector && el.querySelector('[data-slot="sidebar-rail"], nav[aria-label*="Sidebar"]'));
+      if (!hasSidebarRail && !sidebarMarkers.some(function(marker) { return text.includes(marker); })) return false;
       var rect = el.getBoundingClientRect();
       var style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || 1) <= 0) return false;
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      if (style.position === 'fixed') return true;
       var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-      return style.display !== 'none' && style.visibility !== 'hidden' &&
-        Number(style.opacity || 1) > 0 && rect.left <= 8 && rect.width >= 180 &&
-        rect.width <= 340 && rect.width < viewportWidth * 0.5 && rect.height > 0;
+      return rect.left <= 8 && rect.width >= 180 &&
+        rect.width <= 340 && rect.width < viewportWidth * 0.5;
     });
     visibleShells.forEach(function(el) {
       cleanupLog('hiding visible sidebar shell: ' + el.tagName + '.' + String(el.className || '').slice(0, 100));
@@ -1801,6 +1807,8 @@ pub async fn set_chatgpt_translate_visible(
         let _ = w.set_position(tauri::Position::Logical(tauri::LogicalPosition { x, y }));
         let _ = w.set_size(tauri::Size::Logical(tauri::LogicalSize { width, height }));
         let _ = w.show();
+        #[cfg(target_os = "macos")]
+        ensure_child_webview_on_top(&w);
     } else {
         let _ = w.hide();
     }
@@ -1970,7 +1978,12 @@ pub async fn debug_chatgpt_translate_dom(app: tauri::AppHandle) -> Result<String
       clientWidth:el.clientWidth,
       style:{
         display:cs.display,
+        visibility:cs.visibility,
+        opacity:cs.opacity,
         position:cs.position,
+        zIndex:cs.zIndex,
+        backgroundColor:cs.backgroundColor,
+        transform:cs.transform,
         width:cs.width,
         minWidth:cs.minWidth,
         maxWidth:cs.maxWidth,
@@ -1978,6 +1991,7 @@ pub async fn debug_chatgpt_translate_dom(app: tauri::AppHandle) -> Result<String
         gridColumn:cs.gridColumn,
         flex:cs.flex,
         overflowX:cs.overflowX,
+        overflowY:cs.overflowY,
         boxSizing:cs.boxSizing
       }
     };
@@ -2002,6 +2016,10 @@ pub async fn debug_chatgpt_translate_dom(app: tauri::AppHandle) -> Result<String
   var macStyleEl=document.getElementById('llm-translator-chatgpt-macos-layout');
   var baseStyleEl=document.getElementById('llm-translator-chatgpt-cleanup-style');
   var layoutElements=[];
+  layoutElements.push(inspectLayoutEl(document.documentElement,'html'));
+  layoutElements.push(inspectLayoutEl(document.elementFromPoint(100,115),'hitTest.langRow(100,115)'));
+  layoutElements.push(inspectLayoutEl(document.elementFromPoint(250,265),'hitTest.src(250,265)'));
+  layoutElements.push(inspectLayoutEl(document.elementFromPoint(700,265),'hitTest.dst(700,265)'));
   var formEl=document.querySelector('[data-llm-chatgpt-form="true"]');
   var langRowEl=document.querySelector('[data-llm-chatgpt-language-row="true"]');
   var transRowEl=document.querySelector('[data-llm-chatgpt-translate-row="true"]');
@@ -2845,4 +2863,62 @@ fn format_size(bytes: u64) -> String {
     } else {
         format!("{} KB", bytes / 1000)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_child_webview_on_top<R: tauri::Runtime>(webview: &tauri::Webview<R>) {
+    use std::ffi::{c_char, c_void, CStr};
+
+    extern "C" {
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    unsafe fn sel(name: &CStr) -> *mut c_void {
+        sel_registerName(name.as_ptr())
+    }
+
+    let _ = webview.with_webview(|platform_webview| unsafe {
+        let child_view = platform_webview.inner();
+        if child_view.is_null() {
+            return;
+        }
+        let msg_send_0: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_send_count: extern "C" fn(*mut c_void, *mut c_void) -> usize =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_send_obj_at: extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void =
+            std::mem::transmute(objc_msgSend as *const ());
+        let msg_send_add_subview_pos: extern "C" fn(
+            *mut c_void,
+            *mut c_void,
+            *mut c_void,
+            isize,
+            *mut c_void,
+        ) = std::mem::transmute(objc_msgSend as *const ());
+
+        let superview = msg_send_0(child_view, sel(c"superview"));
+        if superview.is_null() {
+            return;
+        }
+        let subviews = msg_send_0(superview, sel(c"subviews"));
+        if subviews.is_null() {
+            return;
+        }
+        let count = msg_send_count(subviews, sel(c"count"));
+        if count == 0 {
+            return;
+        }
+        let last = msg_send_obj_at(subviews, sel(c"objectAtIndex:"), count - 1);
+        if last != child_view {
+            // Bring child WKWebView above sibling views (e.g. main WKWebView) without removing it.
+            msg_send_add_subview_pos(
+                superview,
+                sel(c"addSubview:positioned:relativeTo:"),
+                child_view,
+                1, // NSWindowAbove
+                std::ptr::null_mut(),
+            );
+        }
+    });
 }

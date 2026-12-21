@@ -1,13 +1,22 @@
 {
   "app": {
     "title": "LLM Translator Desktop",
-    "version": "v0.5.0"
+    "version": "v0.6.0"
   },
   "titlebar": {
     "settings": "设置",
     "minimize": "最小化",
     "maximize": "最大化",
-    "close": "关闭"
+    "close": "关闭",
+    "check_update": "检查更新",
+    "checking_update": "检查中...",
+    "up_to_date": "已是最新",
+    "update_now": "更新",
+    "updating": "更新中...",
+    "installing_update": "安装中...",
+    "update_error_short": "检查失败",
+    "update_error": "检查更新失败",
+    "update_available_tooltip": "更新到 v{version}"
   },
   "tabs": {
     "llm": "LLM",

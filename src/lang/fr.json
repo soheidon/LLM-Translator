@@ -1,13 +1,22 @@
 {
   "app": {
     "title": "LLM Translator Desktop",
-    "version": "v0.5.0"
+    "version": "v0.6.0"
   },
   "titlebar": {
     "settings": "Paramètres",
     "minimize": "Réduire",
     "maximize": "Agrandir",
-    "close": "Fermer"
+    "close": "Fermer",
+    "check_update": "Vérifier les mises à jour",
+    "checking_update": "Vérification...",
+    "up_to_date": "À jour",
+    "update_now": "Mettre à jour",
+    "updating": "Mise à jour...",
+    "installing_update": "Installation...",
+    "update_error_short": "Échec",
+    "update_error": "Échec de la vérification des mises à jour",
+    "update_available_tooltip": "Mettre à jour vers v{version}"
   },
   "tabs": {
     "llm": "LLM",

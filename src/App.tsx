@@ -14,6 +14,7 @@ import type { LanguageCode } from './lang';
 import type { HistoryEntry, ModeInfo } from './types/translation';
 import { getChatgptLanguage, resolveChatgptSourceLanguage, resolveChatgptTargetLanguage } from './data/chatgptTranslateLanguages';
 import { AppIcon } from './components/AppIcon';
+import { UpdateButton } from './components/UpdateButton';
 import './styles/app.css';
 
 type View = 'translate' | 'settings' | 'history';
@@ -685,6 +686,7 @@ function AppContent({
           <span className="titlebar-title" data-tauri-drag-region>{t('app.title')}</span>
         </div>
         <div className="titlebar-right">
+          {platform === 'windows' && <UpdateButton />}
           <div className="window-controls">
             <button className="window-btn" onClick={() => invoke('window_minimize')} onMouseDown={(e) => e.stopPropagation()} title={t('titlebar.minimize')}>
               <span className="minimize-icon" />

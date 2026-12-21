@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { getVersion } from '@tauri-apps/api/app';
 import type { ModeInfo } from '../types/translation';
 import type { ProviderConfig } from '../types/provider';
 import type { TranslateTab } from './TabBar';
@@ -52,7 +54,18 @@ interface Props {
 
 export function StatusBar({ modes, mode, tone, availableProviders, activeProviderId, activeModelRole, activeTab, onChangeMode, onChangeTone, onChangeProvider, onChangeModelRole, onSettings, chatgptDebugEnabled, chatgptHtmlCssDebugEnabled, chatgptConsoleLogEnabled, onDebugChatgptDom, onDebugChatgptHtmlCss, onCopyConsoleLog, onCopyLanguageLog, debugMessage, defaultProvider, platform, primaryShortcut }: Props) {
   const { t } = useT();
+  const [appVersion, setAppVersion] = useState<string | null>(null);
   const showLlmControls = activeTab === 'llm';
+
+  useEffect(() => {
+    let cancelled = false;
+    getVersion()
+      .then((v) => {
+        if (!cancelled && v) setAppVersion(`v${v}`);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const effectiveProvider = activeProviderId
     ? availableProviders.find(p => p.id === activeProviderId)
@@ -75,7 +88,7 @@ export function StatusBar({ modes, mode, tone, availableProviders, activeProvide
         </span>
       </div>
       <div className="status-right">
-        <span className="status-version">{t('app.version')}</span>
+        <span className="status-version">{appVersion ?? t('app.version')}</span>
         {activeTab === 'chatgpt' && chatgptDebugEnabled && onDebugChatgptDom && (
           <button className="google-debug-btn" onClick={onDebugChatgptDom} style={{ marginLeft: 8, fontSize: 11 }}>{t("status_bar.debug_dom")}</button>
         )}

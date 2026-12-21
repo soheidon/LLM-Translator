@@ -1,13 +1,22 @@
 {
   "app": {
     "title": "LLM Translator Desktop",
-    "version": "v0.5.0"
+    "version": "v0.6.0"
   },
   "titlebar": {
     "settings": "설정",
     "minimize": "최소화",
     "maximize": "최대화",
-    "close": "닫기"
+    "close": "닫기",
+    "check_update": "업데이트 확인",
+    "checking_update": "확인 중...",
+    "up_to_date": "최신 버전",
+    "update_now": "업데이트",
+    "updating": "업데이트 중...",
+    "installing_update": "설치 중...",
+    "update_error_short": "확인 실패",
+    "update_error": "업데이트 확인 실패",
+    "update_available_tooltip": "v{version}(으)로 업데이트"
   },
   "tabs": {
     "llm": "LLM",

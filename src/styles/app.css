@@ -191,6 +191,49 @@ html, body, #root {
   font-size: 14px;
 }
 
+/* Update button in titlebar */
+.update-btn {
+  height: 24px;
+  padding: 0 10px;
+  margin-right: 8px;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), opacity var(--transition);
+}
+
+.update-btn-check {
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+}
+
+.update-btn-check:hover:not(:disabled) {
+  background: #dcdfe2;
+}
+
+.update-btn-available {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary);
+  border: 1px solid transparent;
+}
+
+.update-btn-available:hover:not(:disabled) {
+  background: var(--color-primary);
+}
+
+.update-btn:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
 /* Window controls */
 .window-controls {
   display: flex;

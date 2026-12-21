@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "LLMTranslator",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "identifier": "com.soheidon.llm-translator",
   "build": {
     "frontendDist": "../dist",
@@ -31,6 +31,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "dmg", "app"],
     "publisher": "Sohei Ide",
     "icon": [
@@ -49,6 +50,17 @@
         "installerIcon": "icons/icon.ico",
         "installMode": "currentUser",
         "languages": ["English", "Japanese", "SimpChinese", "TradChinese", "Korean", "French", "German", "Spanish", "Portuguese", "Russian", "Italian"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU1NDlGMDkyMDg4NTlCNTIKUldSU200VUlrdkJKVmYvRlRSZDdqeHdoU3dWTk55TGJxaTdiUEFOdkRKNVJRYWhsNGNUVTRVSU4K",
+      "endpoints": [
+        "https://github.com/soheidon/LLM-Translator/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }
